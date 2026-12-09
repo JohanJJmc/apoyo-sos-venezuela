@@ -33,6 +33,7 @@ import {
 import { SAFETY_BLOCK_THRESHOLD, safetyService } from "./services/safetyService";
 import { supabase } from "./services/supabaseClient";
 import type { Coordinates, Filters, Request, SupportReport } from "./types/request";
+import type { ImpactSelection } from "./services/impactReports";
 import { NewsScreen } from "./components/NewsScreen";
 import type { AppView } from "./components/ViewTabs";
 import { publicRequestCode } from "./utils/publicCode";
@@ -169,6 +170,7 @@ function App() {
   const [isMapFilterOpen, setIsMapFilterOpen] = useState(false);
   const [isMapLayerMenuOpen, setIsMapLayerMenuOpen] = useState(false);
   const [showImpactZones, setShowImpactZones] = useState(false);
+  const [impactSelection, setImpactSelection] = useState<ImpactSelection | null>(null);
   const [mapLayerStyle, setMapLayerStyle] = useState<MapLayerStyle>("standard");
   const mapFilterActionsRef = useRef<HTMLDivElement>(null);
   const mapFilterPanelRef = useRef<HTMLDivElement>(null);
@@ -1198,7 +1200,10 @@ function App() {
         isOffline={isOffline}
         session={session}
         notifications={headerNotifications}
-        onChangeView={setActiveView}
+        onChangeView={(view) => {
+          if (view !== "map") setImpactSelection(null);
+          setActiveView(view);
+        }}
         onSelectNotification={handleSelectHeaderNotification}
         onOpenAccount={() => setIsAccountOpen(true)}
         onSignOut={handleSignOut}
@@ -1270,6 +1275,7 @@ function App() {
               recenterSignal={recenterSignal}
               mapLayerStyle={mapLayerStyle}
               showImpactZones={showImpactZones && !pickingLocation}
+              impactSelection={impactSelection}
               countryCode={userCountryCode}
               onSelectRequest={setSelectedRequest}
               onCenterChange={handleMapCenterChange}
@@ -1348,7 +1354,10 @@ function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowImpactZones((visible) => !visible)}
+                onClick={() => {
+                  setImpactSelection(null);
+                  setShowImpactZones((visible) => !visible);
+                }}
                 className={`grid h-12 w-12 place-items-center rounded-pill border shadow-soft ${
                   showImpactZones ? "border-violet-700 bg-violet-700 text-white" : "border-sos-border bg-white text-violet-700"
                 }`}
@@ -1406,7 +1415,15 @@ function App() {
 
       {activeView === "news" && (
         <section className={`absolute inset-x-0 bottom-0 ${contentTopClass} overflow-y-auto bg-sos-background`}>
-          <NewsScreen key={userCountryCode} countryCode={userCountryCode} />
+          <NewsScreen
+            key={userCountryCode}
+            countryCode={userCountryCode}
+            onViewOnMap={(selection) => {
+              setImpactSelection(selection);
+              setShowImpactZones(true);
+              setActiveView("map");
+            }}
+          />
         </section>
       )}
 
