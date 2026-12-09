@@ -33,6 +33,7 @@ import {
 import { SAFETY_BLOCK_THRESHOLD, safetyService } from "./services/safetyService";
 import { supabase } from "./services/supabaseClient";
 import type { Coordinates, Filters, Request, SupportReport } from "./types/request";
+import { NewsScreen } from "./components/NewsScreen";
 import type { AppView } from "./components/ViewTabs";
 import { publicRequestCode } from "./utils/publicCode";
 
@@ -1385,7 +1386,13 @@ function App() {
         </section>
       )}
 
-      {activeView !== "map" && (
+      {activeView === "news" && (
+        <section className={`absolute inset-x-0 bottom-0 ${contentTopClass} overflow-y-auto bg-sos-background`}>
+          <NewsScreen />
+        </section>
+      )}
+
+      {(activeView === "requests" || activeView === "mine") && (
         <section className={`absolute inset-x-0 bottom-0 ${contentTopClass} flex flex-col bg-sos-background`}>
           <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3">
             <div ref={listFilterRef} className="mb-5">
