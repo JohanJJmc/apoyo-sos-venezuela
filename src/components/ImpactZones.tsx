@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import L from "leaflet";
-import type { MultiPolygon, Point, Polygon } from "geojson";
+type Position = number[];
+type ImpactGeometry =
+  | { type: "Point"; coordinates: Position }
+  | { type: "Polygon"; coordinates: Position[][] }
+  | { type: "MultiPolygon"; coordinates: Position[][][] };
 
 interface ImpactReport {
   id: string;
   title: string;
   date: string;
   url: string;
-  geometries: Array<Polygon | MultiPolygon | Point>;
+  geometries: ImpactGeometry[];
 }
 
 interface ImpactFeed {
