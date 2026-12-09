@@ -1,37 +1,71 @@
+import countries from "../src/services/newsCountries.js";
+
 const sources = {
   GDACS: "https://www.gdacs.org/gdacsapi/api/Events/geteventlist/SEARCH",
   USGS: "https://earthquake.usgs.gov/fdsnws/event/1/query",
 };
 const gdacsTypes = { FL: "Inundación", TC: "Ciclón tropical", WF: "Incendio forestal", DR: "Sequía", VO: "Actividad volcánica" };
 const days = 30;
+const countryNames = new Intl.DisplayNames("es", { type: "region" });
 
 async function fetchFeatures(url, parameters) {
   const response = await fetch(url + "?" + new URLSearchParams(parameters), { signal: AbortSignal.timeout(4000) });
+  if (response.status === 204) return [];
   if (!response.ok) throw new Error("Fuente no disponible");
   const data = await response.json();
   if (!Array.isArray(data.features)) throw new Error("Respuesta inesperada de la fuente");
   return data.features;
 }
 
-function toGdacsItem({ properties: p }) {
+function toGdacsItem({ properties: p }, countryCode, iso3) {
   const category = gdacsTypes[p?.eventtype];
   const timestamp = p?.datemodified ?? p?.todate ?? p?.fromdate;
   const date = Date.parse(typeof timestamp === "string" && !/(Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) ? timestamp + "Z" : timestamp);
   const id = String(p?.eventid ?? "");
   const affected = Array.isArray(p?.affectedcountries) ? p.affectedcountries : [];
-  const countries = [p?.country, p?.iso3, ...affected.flatMap((entry) => [entry?.iso3, entry?.countryname])];
-  const affectsVenezuela = countries.some((value) =>
-    typeof value === "string" && /\b(?:VEN|Venezuela)\b/i.test(value)
-  );
-  if (!category || !affectsVenezuela || !Number.isFinite(date) || !/^\d+$/.test(id)) return null;
+  const codes = [p?.iso3, ...affected.flatMap((entry) => [entry?.iso2, entry?.iso3])];
+  const matches = codes.some((code) => typeof code === "string" && [countryCode, iso3].includes(code.toUpperCase()));
+  if (!category || !matches || !Number.isFinite(date) || !/^\d+$/.test(id)) return null;
   return {
     id: "gdacs-" + p.eventtype + "-" + id,
-    title: category + " · Venezuela",
+    title: category + " · " + countryNames.of(countryCode),
     category,
     date: new Date(date).toISOString(),
     source: "GDACS",
     url: "https://www.gdacs.org/report.aspx?eventtype=" + p.eventtype + "&eventid=" + id,
   };
+}
+
+function inRing([x, y], ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < xi + ((xj - xi) * (y - yi)) / (yj - yi)) inside = !inside;
+  }
+  return inside;
+}
+
+function inCountry(point, polygons) {
+  return point?.length >= 2 && polygons.some(([exterior, ...holes]) =>
+    inRing(point, exterior) && !holes.some((hole) => inRing(point, hole))
+  );
+}
+
+function boundsFor(polygons) {
+  let west = 180;
+  let east = -180;
+  let south = 90;
+  let north = -90;
+  for (const [ring] of polygons) {
+    for (const [lon, lat] of ring) {
+      west = Math.min(west, lon);
+      east = Math.max(east, lon);
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+    }
+  }
+  return { minlatitude: south, maxlatitude: north, minlongitude: west, maxlongitude: east };
 }
 
 function toUsgsItem({ id, properties: p }) {
@@ -53,7 +87,19 @@ export default async function handler(request, response) {
     return response.status(405).end();
   }
 
+  const requested = typeof request.query?.country === "string" ? request.query.country.toUpperCase() : "";
+  const inferred = typeof request.headers?.["x-vercel-ip-country"] === "string"
+    ? request.headers["x-vercel-ip-country"].toUpperCase()
+    : "";
+  const countryCode = /^[A-Z]{2}$/.test(requested) && countries[requested]
+    ? requested
+    : /^[A-Z]{2}$/.test(inferred) && countries[inferred] ? inferred : null;
   const now = new Date();
+  if (!countryCode) {
+    response.setHeader("Cache-Control", "no-store");
+    return response.status(200).json({ countryCode, items: [], unavailableSources: [], checkedAt: now.toISOString() });
+  }
+  const { iso3, polygons } = countries[countryCode];
   const start = new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
   const end = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
   const results = await Promise.allSettled([
@@ -61,28 +107,28 @@ export default async function handler(request, response) {
       eventlist: Object.keys(gdacsTypes).join(";"),
       fromdate: start,
       todate: end,
-    }).then((features) => features.map(toGdacsItem)),
-    fetchFeatures(sources.USGS, {
+      country: iso3,
+    }).then((features) => features.map((feature) => toGdacsItem(feature, countryCode, iso3))),
+    polygons ? fetchFeatures(sources.USGS, {
       format: "geojson",
       starttime: start,
-      minlatitude: "0.6",
-      maxlatitude: "13",
-      minlongitude: "-73.5",
-      maxlongitude: "-59.7",
+      ...boundsFor(polygons),
       minmagnitude: "3.5",
       eventtype: "earthquake",
       orderby: "time",
-      limit: "40",
-    }).then((features) => features.map(toUsgsItem)),
+      limit: "1000",
+    }).then((features) => features.filter((feature) => inCountry(feature.geometry?.coordinates, polygons)).map(toUsgsItem))
+      : Promise.reject(new Error("Límites geográficos no disponibles")),
   ]);
   const unavailableSources = Object.keys(sources).filter((_, index) => results[index].status === "rejected");
   const items = results.flatMap((result) => result.status === "fulfilled" ? result.value.filter(Boolean) : []);
   const uniqueItems = [...new Map(items.map((item) => [item.id, item])).values()];
   uniqueItems.sort((a, b) => b.date.localeCompare(a.date));
   const complete = unavailableSources.length === 0;
-  response.setHeader("Cache-Control", complete ? "public, max-age=0, s-maxage=300" : "no-store");
+  response.setHeader("Cache-Control", complete && countryCode === requested ? "public, max-age=0, s-maxage=300" : "no-store");
   return response.status(unavailableSources.length === results.length ? 503 : 200).json({
-    items: uniqueItems,
+    countryCode,
+    items: uniqueItems.slice(0, 40),
     unavailableSources,
     checkedAt: now.toISOString(),
   });
