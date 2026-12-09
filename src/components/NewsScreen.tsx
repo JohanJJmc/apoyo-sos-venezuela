@@ -11,18 +11,20 @@ interface NewsItem {
 }
 
 interface NewsFeed {
+  countryCode: string | null;
   items: NewsItem[];
   unavailableSources: string[];
   checkedAt: string;
 }
 
-const dateFormat = new Intl.DateTimeFormat("es-VE", {
+const dateFormat = new Intl.DateTimeFormat("es", {
   dateStyle: "medium",
   timeStyle: "short",
-  timeZone: "America/Caracas",
 });
 
-export function NewsScreen() {
+const countryNames = new Intl.DisplayNames("es", { type: "region" });
+
+export function NewsScreen({ countryCode }: { countryCode: string }) {
   const [feed, setFeed] = useState<NewsFeed | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -34,7 +36,8 @@ export function NewsScreen() {
       setLoading(true);
       setFailed(false);
       try {
-        const response = await fetch("/api/emergency-news", { signal: controller.signal });
+        const query = countryCode ? "?" + new URLSearchParams({ country: countryCode }) : "";
+        const response = await fetch("/api/emergency-news" + query, { signal: controller.signal });
         if (!response.ok) throw new Error("No se pudieron consultar las fuentes");
         const data: NewsFeed = await response.json();
         if (!controller.signal.aborted) setFeed(data);
@@ -50,14 +53,17 @@ export function NewsScreen() {
       controller.abort();
       window.clearInterval(interval);
     };
-  }, [attempt]);
+  }, [attempt, countryCode]);
+
+  const activeCountry = feed?.countryCode || countryCode;
+  const countryName = activeCountry ? countryNames.of(activeCountry.toUpperCase()) : null;
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-8 pt-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-sos-ink">Noticias de emergencia</h1>
-          <p className="mt-1 text-sm text-sos-muted">Alertas recientes en Venezuela y sismos en la región durante los últimos 30 días.</p>
+          <p className="mt-1 text-sm text-sos-muted">{countryName ? `Alertas y sismos recientes en ${countryName}.` : "Alertas y sismos recientes de tu país."}</p>
         </div>
         <button
           type="button"
@@ -74,9 +80,10 @@ export function NewsScreen() {
         {failed && <p>No se pudo actualizar. Puedes volver a intentarlo.</p>}
         {feed && (
           <>
-            <p>Última consulta: <time dateTime={feed.checkedAt}>{dateFormat.format(new Date(feed.checkedAt))}</time> (hora de Venezuela)</p>
+            <p>Última consulta: <time dateTime={feed.checkedAt}>{dateFormat.format(new Date(feed.checkedAt))}</time> (hora local)</p>
             {feed.unavailableSources.length > 0 && <p>Fuentes sin respuesta: {feed.unavailableSources.join(", ")}.</p>}
-            {!loading && !failed && feed.items.length === 0 && (
+            {!loading && !failed && !feed.countryCode && <p>No pudimos detectar tu país. Permite el acceso a la ubicación y vuelve a intentarlo.</p>}
+            {!loading && !failed && feed.countryCode && feed.items.length === 0 && (
               <p>Las fuentes disponibles no devolvieron eventos para este período.</p>
             )}
           </>

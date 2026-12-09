@@ -27,8 +27,8 @@ const MAP_LAYERS = {
   },
 } as const;
 const SATELLITE_LABEL_LAYER = {
-  url: "https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png",
-  attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+  url: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+  attribution: "Labels &copy; Esri, HERE, Garmin, OpenStreetMap contributors, and the GIS user community",
 };
 
 export type MapLayerStyle = keyof typeof MAP_LAYERS;
@@ -115,9 +115,8 @@ export function MapScreen({
     if (mapLayerStyle === "satellite") {
       satelliteLabelLayer.current = L.tileLayer(SATELLITE_LABEL_LAYER.url, {
         attribution: SATELLITE_LABEL_LAYER.attribution,
-        maxZoom: 20,
+        maxZoom: 19,
         opacity: 0.95,
-        subdomains: "abcd",
       }).addTo(map.current);
     }
   }, [mapLayerStyle]);
