@@ -1,4 +1,4 @@
-export type AppView = "map" | "requests" | "mine";
+export type AppView = "map" | "requests" | "mine" | "news";
 
 interface ViewTabsProps {
   activeView: AppView;
@@ -9,6 +9,7 @@ const tabs: Array<{ label: string; value: AppView }> = [
   { label: "Mapa", value: "map" },
   { label: "Solicitudes", value: "requests" },
   { label: "Creadas", value: "mine" },
+  { label: "Noticias", value: "news" },
 ];
 
 export function ViewTabs({ activeView, onChange }: ViewTabsProps) {
