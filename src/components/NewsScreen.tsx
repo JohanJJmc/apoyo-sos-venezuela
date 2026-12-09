@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { fetchImpactFeed, type ImpactFeed, type ImpactSelection } from "../services/impactReports";
 
 interface NewsItem {
   id: string;
@@ -24,11 +25,12 @@ const dateFormat = new Intl.DateTimeFormat("es", {
 
 const countryNames = new Intl.DisplayNames("es", { type: "region" });
 
-export function NewsScreen({ countryCode }: { countryCode: string }) {
+export function NewsScreen({ countryCode, onViewOnMap }: { countryCode: string; onViewOnMap: (selection: ImpactSelection) => void }) {
   const [feed, setFeed] = useState<NewsFeed | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const [impactFeed, setImpactFeed] = useState<ImpactFeed | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -40,7 +42,17 @@ export function NewsScreen({ countryCode }: { countryCode: string }) {
         const response = await fetch("/api/emergency-news" + query, { signal: controller.signal });
         if (!response.ok) throw new Error("No se pudieron consultar las fuentes");
         const data: NewsFeed = await response.json();
-        if (!controller.signal.aborted) setFeed(data);
+        if (controller.signal.aborted) return;
+        setFeed(data);
+        if (!data.countryCode || !data.items.some((item) => item.source === "GDACS")) {
+          setImpactFeed(null);
+          return;
+        }
+        void fetchImpactFeed(data.countryCode, controller.signal).then((impact) => {
+          if (!controller.signal.aborted) setImpactFeed(impact);
+        }).catch(() => {
+          if (!controller.signal.aborted) setImpactFeed(null);
+        });
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       } finally {
@@ -100,9 +112,20 @@ export function NewsScreen({ countryCode }: { countryCode: string }) {
               <time dateTime={item.date} className="mt-1 block text-sm text-sos-muted">
                 {item.source === "GDACS" && "Actualizado: "}{dateFormat.format(new Date(item.date))}
               </time>
-              <a href={item.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-11 items-center text-sm font-bold text-sos-ink underline">
-                Ver reporte en {item.source}
-              </a>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+                {impactFeed?.items.some((report) => report.id === item.id) && (
+                  <button
+                    type="button"
+                    onClick={() => onViewOnMap({ id: item.id, feed: impactFeed })}
+                    className="min-h-11 rounded-pill bg-violet-50 px-4 text-sm font-bold text-violet-800 hover:bg-violet-100"
+                  >
+                    Ver en el mapa
+                  </button>
+                )}
+                <a href={item.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-bold text-sos-ink underline">
+                  Ver reporte en {item.source}
+                </a>
+              </div>
             </li>
           ))}
         </ul>
