@@ -168,6 +168,7 @@ function App() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isMapFilterOpen, setIsMapFilterOpen] = useState(false);
   const [isMapLayerMenuOpen, setIsMapLayerMenuOpen] = useState(false);
+  const [showImpactZones, setShowImpactZones] = useState(false);
   const [mapLayerStyle, setMapLayerStyle] = useState<MapLayerStyle>("standard");
   const mapFilterActionsRef = useRef<HTMLDivElement>(null);
   const mapFilterPanelRef = useRef<HTMLDivElement>(null);
@@ -1268,6 +1269,8 @@ function App() {
               pickingLocation={pickingLocation}
               recenterSignal={recenterSignal}
               mapLayerStyle={mapLayerStyle}
+              showImpactZones={showImpactZones && !pickingLocation}
+              countryCode={userCountryCode}
               onSelectRequest={setSelectedRequest}
               onCenterChange={handleMapCenterChange}
               onManualLocationPreview={previewManualLocation}
@@ -1343,6 +1346,21 @@ function App() {
                   </div>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => setShowImpactZones((visible) => !visible)}
+                className={`grid h-12 w-12 place-items-center rounded-pill border shadow-soft ${
+                  showImpactZones ? "border-violet-700 bg-violet-700 text-white" : "border-sos-border bg-white text-violet-700"
+                }`}
+                aria-label="Zonas de impacto"
+                aria-pressed={showImpactZones}
+                title="Zonas de impacto"
+              >
+                <svg aria-hidden="true" className="h-6 w-6" viewBox="0 0 24 24" fill="none">
+                  <path d="m4 7 8-4 8 4-1 10-7 4-8-5z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  <circle cx="12" cy="12" r="2" fill="currentColor" />
+                </svg>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsMapFilterOpen((open) => !open)}

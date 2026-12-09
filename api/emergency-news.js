@@ -36,6 +36,26 @@ function toGdacsItem({ properties: p }, countryCode, iso3) {
   };
 }
 
+const geometrySource = "https://www.gdacs.org/gdacsapi/api/Polygons/getgeometry";
+const maxImpactReports = 8;
+
+async function withImpactGeometry({ item, feature }) {
+  const { eventtype, eventid, episodeid } = feature.properties;
+  const fallback = feature.geometry?.type === "Point" ? [feature.geometry] : [];
+  if (!/^\d+$/.test(String(episodeid))) return { ...item, geometries: fallback };
+  try {
+    const features = await fetchFeatures(geometrySource, { eventtype, eventid, episodeid });
+    const areas = features.filter(({ geometry, properties }) =>
+      ["Polygon", "MultiPolygon"].includes(geometry?.type) &&
+      /affected area|burnt area|burned area|flood extent|flood area/i.test(properties?.polygonlabel ?? "")
+    ).map(({ geometry }) => geometry);
+    const point = features.find(({ geometry }) => geometry?.type === "Point")?.geometry;
+    return { ...item, geometries: areas.length ? areas : point ? [point] : fallback };
+  } catch {
+    return { ...item, geometries: fallback, geometryUnavailable: true };
+  }
+}
+
 function inRing([x, y], ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -102,13 +122,35 @@ export default async function handler(request, response) {
   const { iso3, polygons } = countries[countryCode];
   const start = new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
   const end = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
+  const gdacs = fetchFeatures(sources.GDACS, {
+    eventlist: Object.keys(gdacsTypes).join(";"),
+    fromdate: start,
+    todate: end,
+    country: iso3,
+  }).then((features) => features.flatMap((feature) => {
+    const item = toGdacsItem(feature, countryCode, iso3);
+    return item ? [{ item, feature }] : [];
+  }));
+
+  if (request.query?.view === "impact") {
+    try {
+      const recent = (await gdacs).sort((a, b) => b.item.date.localeCompare(a.item.date));
+      const unique = new Map();
+      for (const entry of recent) {
+        if (!unique.has(entry.item.id)) unique.set(entry.item.id, entry);
+      }
+      const items = await Promise.all([...unique.values()].slice(0, maxImpactReports).map(withImpactGeometry));
+      const complete = items.every((item) => !item.geometryUnavailable);
+      response.setHeader("Cache-Control", complete && countryCode === requested ? "public, max-age=0, s-maxage=300" : "no-store");
+      return response.status(200).json({ countryCode, items: items.filter((item) => item.geometries.length), partial: !complete });
+    } catch {
+      response.setHeader("Cache-Control", "no-store");
+      return response.status(503).json({ countryCode, items: [] });
+    }
+  }
+
   const results = await Promise.allSettled([
-    fetchFeatures(sources.GDACS, {
-      eventlist: Object.keys(gdacsTypes).join(";"),
-      fromdate: start,
-      todate: end,
-      country: iso3,
-    }).then((features) => features.map((feature) => toGdacsItem(feature, countryCode, iso3))),
+    gdacs.then((entries) => entries.map(({ item }) => item)),
     polygons ? fetchFeatures(sources.USGS, {
       format: "geojson",
       starttime: start,
