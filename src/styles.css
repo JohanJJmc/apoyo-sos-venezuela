@@ -20,7 +20,7 @@
   border: 1px solid #d9e2ec;
   border-radius: 999px;
   display: grid;
-  grid-template-columns: 1fr 1.25fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
   padding: 4px;
 }
 
@@ -34,7 +34,7 @@
   font-weight: 650;
   min-height: 48px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 4px;
   text-align: center;
 }
 
