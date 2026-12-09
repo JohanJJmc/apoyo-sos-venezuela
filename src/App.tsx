@@ -1388,7 +1388,7 @@ function App() {
 
       {activeView === "news" && (
         <section className={`absolute inset-x-0 bottom-0 ${contentTopClass} overflow-y-auto bg-sos-background`}>
-          <NewsScreen />
+          <NewsScreen key={userCountryCode} countryCode={userCountryCode} />
         </section>
       )}
 
