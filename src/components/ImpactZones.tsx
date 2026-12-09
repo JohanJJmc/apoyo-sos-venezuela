@@ -1,24 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import L from "leaflet";
-type Position = number[];
-type ImpactGeometry =
-  | { type: "Point"; coordinates: Position }
-  | { type: "Polygon"; coordinates: Position[][] }
-  | { type: "MultiPolygon"; coordinates: Position[][][] };
-
-interface ImpactReport {
-  id: string;
-  title: string;
-  date: string;
-  url: string;
-  geometries: ImpactGeometry[];
-}
-
-interface ImpactFeed {
-  countryCode: string | null;
-  items: ImpactReport[];
-  partial?: boolean;
-}
+import { fetchImpactFeed, type ImpactFeed, type ImpactReport, type ImpactSelection } from "../services/impactReports";
 
 const outline = { color: "#7e22ce", weight: 3, fillColor: "#a855f7", fillOpacity: 0.16 };
 const dateFormat = new Intl.DateTimeFormat("es", { dateStyle: "medium" });
@@ -39,21 +21,31 @@ function reportPopup(report: ImpactReport, pointOnly: boolean) {
   return content;
 }
 
-export function ImpactZones({ map, countryCode }: { map: RefObject<L.Map | null>; countryCode: string }) {
-  const [feed, setFeed] = useState<ImpactFeed | null>(null);
+function focusReport(instance: L.Map | null, layer: L.GeoJSON | undefined) {
+  if (!layer || !instance) return;
+  const bounds = layer.getBounds();
+  if (!bounds.isValid()) return;
+  instance.fitBounds(bounds, { maxZoom: 14, padding: [45, 45], animate: false });
+  layer.getLayers()[0]?.openPopup();
+}
+
+export function ImpactZones({ map, countryCode, selection }: {
+  map: RefObject<L.Map | null>;
+  countryCode: string;
+  selection: ImpactSelection | null;
+}) {
+  const [loadedFeed, setFeed] = useState<ImpactFeed | null>(null);
+  const feed = selection?.feed ?? loadedFeed;
   const [failed, setFailed] = useState(false);
   const layers = useRef(new Map<string, L.GeoJSON>());
 
   useEffect(() => {
+    if (selection) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ view: "impact" });
-    if (countryCode) params.set("country", countryCode);
 
     async function load() {
       try {
-        const response = await fetch(`/api/emergency-news?${params}`, { signal: controller.signal });
-        if (!response.ok) throw new Error("No se pudieron consultar las zonas");
-        const data: ImpactFeed = await response.json();
+        const data = await fetchImpactFeed(countryCode, controller.signal);
         if (!controller.signal.aborted) setFeed(data);
       } catch {
         if (!controller.signal.aborted) setFailed(true);
@@ -62,7 +54,7 @@ export function ImpactZones({ map, countryCode }: { map: RefObject<L.Map | null>
 
     void load();
     return () => controller.abort();
-  }, [countryCode]);
+  }, [countryCode, selection]);
 
   useEffect(() => {
     const instance = map.current;
@@ -83,21 +75,13 @@ export function ImpactZones({ map, countryCode }: { map: RefObject<L.Map | null>
       currentLayers.set(report.id, layer);
     }
 
+    if (selection) focusReport(instance, currentLayers.get(selection.id));
+
     return () => {
       overlay.remove();
       currentLayers.clear();
     };
-  }, [feed, map]);
-
-  function focusReport(id: string) {
-    const layer = layers.current.get(id);
-    const instance = map.current;
-    if (!layer || !instance) return;
-    const bounds = layer.getBounds();
-    if (!bounds.isValid()) return;
-    instance.fitBounds(bounds, { maxZoom: 14, padding: [45, 45], animate: false });
-    layer.getLayers()[0]?.openPopup();
-  }
+  }, [feed, map, selection]);
 
   return (
     <aside className="absolute left-4 top-4 z-[800] max-w-[calc(100%-6rem)] rounded-card border border-sos-border bg-white px-3 py-2 text-sm text-sos-ink shadow-soft" aria-label="Reportes de zonas de impacto">
@@ -114,7 +98,7 @@ export function ImpactZones({ map, countryCode }: { map: RefObject<L.Map | null>
           <ul className="mt-1 max-h-44 overflow-auto">
             {feed.items.map((report) => (
               <li key={report.id}>
-                <button type="button" className="min-h-11 text-left font-bold text-violet-800 underline" onClick={() => focusReport(report.id)}>
+                <button type="button" className="min-h-11 text-left font-bold text-violet-800 underline" onClick={() => focusReport(map.current, layers.current.get(report.id))}>
                   {report.title} · {dateFormat.format(new Date(report.date))}
                 </button>
               </li>
