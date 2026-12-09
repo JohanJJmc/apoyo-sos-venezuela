@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
+import { ImpactZones } from "./ImpactZones";
 import { createRequestClusterMarker, createRequestMarker } from "./RequestMarker";
 import type { Coordinates, Request } from "../types/request";
 
@@ -9,6 +10,8 @@ interface MapScreenProps {
   pickingLocation: boolean;
   recenterSignal: number;
   mapLayerStyle: MapLayerStyle;
+  showImpactZones: boolean;
+  countryCode: string;
   onSelectRequest: (request: Request) => void;
   onCenterChange: (location: Coordinates) => void;
   onManualLocationPreview: (location: Coordinates) => void;
@@ -76,6 +79,8 @@ export function MapScreen({
   pickingLocation,
   recenterSignal,
   mapLayerStyle,
+  showImpactZones,
+  countryCode,
   onSelectRequest,
   onCenterChange,
   onManualLocationPreview,
@@ -211,6 +216,7 @@ export function MapScreen({
   return (
     <div className="relative h-full w-full">
       <div ref={mapElement} className="h-full w-full" aria-label="Mapa de solicitudes de apoyo" />
+      {showImpactZones && <ImpactZones key={countryCode} map={map} countryCode={countryCode} />}
       <div className="pointer-events-none absolute left-1/2 top-1/2 z-[500] h-9 w-9 -translate-x-1/2 -translate-y-1/2">
         <span className="absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 bg-sos-pending" />
         <span className="absolute left-0 top-1/2 h-0.5 w-full -translate-y-1/2 bg-sos-pending" />
