@@ -71,7 +71,8 @@ export function ImpactZones({ map, countryCode }: { map: RefObject<L.Map | null>
     const overlay = L.layerGroup().addTo(instance);
     const currentLayers = layers.current;
     for (const report of feed.items) {
-      const layer = L.geoJSON(report.geometries, {
+      const features = report.geometries.map((geometry) => ({ type: "Feature" as const, geometry, properties: {} }));
+      const layer = L.geoJSON(features, {
         style: outline,
         pointToLayer: (_, latlng) => L.circleMarker(latlng, { ...outline, radius: 8, fillOpacity: 0.8 }),
         onEachFeature: (feature, shape) => {
